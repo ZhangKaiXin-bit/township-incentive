@@ -5,7 +5,8 @@ import java.util.*;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.web.multipart.MultipartFile;
-import static app.bonus.BonusController.*;
+import static app.bonus.BonusProblem.check;
+import static app.bonus.LegacyBonusService.*;
 
 final class BonusExcel {
     record Parsed(Map<String,String> mapping,List<Item> items){}
@@ -40,13 +41,17 @@ final class BonusExcel {
                 if((code+title+amount+period+flag).isEmpty())continue;
                 String prefix="第 "+(row.getRowNum()+1)+" 行：";check(!code.isEmpty()||!title.isEmpty(),prefix+"缺少单位");
                 var found=units.stream().filter(u->(code.isEmpty()||code.equals(u.get("code")))&&(title.isEmpty()||title.equals(u.get("title")))).findFirst();
-                if(found.isEmpty())throw new Problem(403,prefix+"单位编码与名称不符、未知或无权录入");
+                if(found.isEmpty())throw new BonusProblem(403,prefix+"单位编码与名称不符、未知或无权录入");
                 check(period.isEmpty()||period.equals(p),prefix+"期间与所选月份不一致");
-                int veto=switch(flag){case "","0","否"->0;case "1","是"->1;default->throw new Problem(400,prefix+"否决只接受是/否或 1/0");};
+                int veto=switch(flag){case "","0","否"->0;case "1","是"->1;default->throw new BonusProblem(400,prefix+"否决只接受是/否或 1/0");};
                 items.add(new Item((String)found.get().get("code"),number(amount,prefix+key),type.equals("goals")?0:veto));
             }
             check(!index.isEmpty(),"前十行未识别表头：必须含单位编码或单位名称，以及"+key+"值");check(!items.isEmpty()&&items.size()<=5000,"请提供 1–5000 条数据");return new Parsed(mapping,items);
-        }catch(Problem e){throw e;}catch(Exception e){throw new Problem(400,"无法读取 Excel，请检查文件是否损坏、加密或格式错误");}
+        } catch (BonusProblem problem) {
+            throw problem;
+        } catch (Exception ex) {
+            throw new BonusProblem(400, "无法读取 Excel，请检查文件是否损坏、加密或格式错误");
+        }
     }
     static byte[] write(String type,String p,List<Map<String,Object>> list)throws IOException{
         try(Workbook w=new XSSFWorkbook();ByteArrayOutputStream out=new ByteArrayOutputStream()){
